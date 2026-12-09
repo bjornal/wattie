@@ -1,0 +1,168 @@
+// Bluetooth Fitness Machine Service (FTMS) and Cycling Power Service parsing.
+// Pure functions with no browser APIs, so they can be tested in Node.
+// Spec references: Bluetooth SIG "Fitness Machine Service 1.0" and
+// "Cycling Power Service 1.1".
+
+export const UUID = {
+    ftmsService: 0x1826,
+    indoorBikeData: 0x2ad2,
+    machineFeature: 0x2acc,
+    powerRange: 0x2ad8,
+    controlPoint: 0x2ad9,
+    cyclingPowerService: 0x1818,
+    cyclingPowerMeasurement: 0x2a63,
+    heartRateService: 0x180d,
+    heartRateMeasurement: 0x2a37,
+} as const;
+
+// Control point op codes we use.
+export const OP = {
+    requestControl: 0x00,
+    setTargetPower: 0x05,
+    startOrResume: 0x07,
+    responseCode: 0x80,
+} as const;
+
+const RESULT_TEXT: Record<number, string> = {
+    0x01: 'ok',
+    0x02: 'kommandoen støttes ikke',
+    0x03: 'ugyldig verdi',
+    0x04: 'kommandoen feilet',
+    0x05: 'styring ikke tillatt',
+};
+
+/** One reading from a trainer or strap. Only the fields the device sent are set. */
+export interface Reading {
+    power?: number;
+    cadence?: number;
+    speedKmh?: number;
+    distanceM?: number;
+    resistance?: number;
+    heartRate?: number;
+    elapsedS?: number;
+}
+
+export interface MachineFeatures {
+    cadence: boolean;
+    power: boolean;
+    targetPower: boolean;
+    targetResistance: boolean;
+    simulation: boolean;
+}
+
+export interface PowerRange {
+    min: number;
+    max: number;
+    step: number;
+}
+
+export interface ControlResponse {
+    op: number;
+    ok: boolean;
+    result: string;
+}
+
+export interface CrankSample {
+    revs: number;
+    time: number; // 1/1024 s
+}
+
+export interface CyclingPowerReading {
+    power: number;
+    crank?: CrankSample;
+    cadence?: number;
+}
+
+// Indoor Bike Data (0x2AD2). Fields come in a fixed order,
+// each one switched on by a bit in the 16-bit flags.
+export function parseIndoorBikeData(view: DataView): Reading {
+    const flags = view.getUint16(0, true);
+    let i = 2;
+    const out: Reading = {};
+
+    // Bit 0 is "more data": when it is 0, instantaneous speed IS present.
+    if ((flags & 0x0001) === 0) { out.speedKmh = view.getUint16(i, true) / 100; i += 2; }
+    if (flags & 0x0002) { i += 2; } // average speed
+    if (flags & 0x0004) { out.cadence = view.getUint16(i, true) / 2; i += 2; }
+    if (flags & 0x0008) { i += 2; } // average cadence
+    if (flags & 0x0010) { out.distanceM = view.getUint16(i, true) | (view.getUint8(i + 2) << 16); i += 3; }
+    if (flags & 0x0020) { out.resistance = view.getInt16(i, true); i += 2; }
+    if (flags & 0x0040) { out.power = view.getInt16(i, true); i += 2; }
+    if (flags & 0x0080) { i += 2; } // average power
+    if (flags & 0x0100) { i += 5; } // expended energy (total, per hour, per minute)
+    if (flags & 0x0200) { out.heartRate = view.getUint8(i); i += 1; }
+    if (flags & 0x0400) { i += 1; } // metabolic equivalent
+    if (flags & 0x0800) { out.elapsedS = view.getUint16(i, true); i += 2; }
+
+    return out;
+}
+
+// Fitness Machine Feature (0x2ACC): two 32-bit fields.
+export function parseMachineFeature(view: DataView): MachineFeatures {
+    const machine = view.getUint32(0, true);
+    const target = view.getUint32(4, true);
+    return {
+        cadence: Boolean(machine & (1 << 1)),
+        power: Boolean(machine & (1 << 14)),
+        targetPower: Boolean(target & (1 << 3)),
+        targetResistance: Boolean(target & (1 << 2)),
+        simulation: Boolean(target & (1 << 13)),
+    };
+}
+
+// Supported Power Range (0x2AD8).
+export function parsePowerRange(view: DataView): PowerRange {
+    return {
+        min: view.getInt16(0, true),
+        max: view.getInt16(2, true),
+        step: view.getUint16(4, true) || 1,
+    };
+}
+
+// Control point indication: [0x80, request op code, result code].
+export function parseControlResponse(view: DataView): ControlResponse | null {
+    if (view.byteLength < 3 || view.getUint8(0) !== OP.responseCode) return null;
+    const result = view.getUint8(2);
+    return {
+        op: view.getUint8(1),
+        ok: result === 0x01,
+        result: RESULT_TEXT[result] ?? `ukjent svar 0x${result.toString(16)}`,
+    };
+}
+
+export function encodeTargetPower(watts: number): Uint8Array<ArrayBuffer> {
+    const view = new DataView(new ArrayBuffer(3));
+    view.setUint8(0, OP.setTargetPower);
+    view.setInt16(1, Math.round(watts), true);
+    return new Uint8Array(view.buffer);
+}
+
+// Cycling Power Measurement (0x2A63). Cadence is not sent directly;
+// it comes from cumulative crank revolutions, so the caller keeps the
+// previous sample and rpm is worked out from the difference.
+export function parseCyclingPower(view: DataView, previous: CrankSample | null): CyclingPowerReading {
+    const flags = view.getUint16(0, true);
+    const out: CyclingPowerReading = { power: view.getInt16(2, true) };
+    let i = 4;
+
+    if (flags & 0x0001) i += 1; // pedal power balance
+    if (flags & 0x0004) i += 2; // accumulated torque
+    if (flags & 0x0010) i += 6; // wheel revolution data
+    if (flags & 0x0020) {
+        const revs = view.getUint16(i, true);
+        const time = view.getUint16(i + 2, true);
+        out.crank = { revs, time };
+        if (previous) {
+            const dRevs = (revs - previous.revs + 0x10000) % 0x10000;
+            const dTime = (time - previous.time + 0x10000) % 0x10000;
+            if (dTime > 0 && dRevs > 0) out.cadence = Math.round((dRevs * 1024 * 60) / dTime);
+        }
+    }
+    return out;
+}
+
+// Heart Rate Measurement (0x2A37).
+export function parseHeartRate(view: DataView): number {
+    const flags = view.getUint8(0);
+    return flags & 0x01 ? view.getUint16(1, true) : view.getUint8(1);
+}

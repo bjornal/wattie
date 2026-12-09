@@ -1,0 +1,390 @@
+/* Palette: brushed aluminium and ink for the setup screens.
+   On the ride screen the background is the intensity colour itself. */
+:root {
+    --alu: #e4e8eb;
+    --alu-deep: #c9d0d5;
+    --panel: #f5f7f8;
+    --ink: #14212b;
+    --ink-soft: #4b5a66;
+    --line: #b6c0c7;
+    --focus: #1f5fd1;
+    --warn: #8a3b00;
+
+    --font-num: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', sans-serif;
+    --font-text: 'Barlow', 'Segoe UI', Roboto, system-ui, sans-serif;
+
+    color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html, body { margin: 0; }
+
+body {
+    background: var(--alu);
+    color: var(--ink);
+    font: 400 1.0625rem/1.5 var(--font-text);
+    -webkit-font-smoothing: antialiased;
+}
+
+button, input { font: inherit; color: inherit; }
+
+button {
+    min-height: 3rem;
+    padding: 0.6rem 1.1rem;
+    border: 2px solid var(--ink);
+    border-radius: 0.6rem;
+    background: transparent;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+button:hover:not(:disabled) { background: rgb(20 33 43 / 0.08); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+button.quiet { border-color: transparent; text-decoration: underline; text-underline-offset: 0.2em; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* ---------------- setup ---------------- */
+
+.setup {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1rem 4rem;
+    display: grid;
+    gap: 1.25rem;
+}
+
+.setup-head h1 {
+    margin: 0;
+    font: 600 clamp(3rem, 10vw, 5.5rem)/0.9 var(--font-num);
+    letter-spacing: -0.01em;
+}
+
+.warn { color: var(--warn); max-width: 36em; }
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 0.9rem;
+    padding: 1.25rem;
+}
+.panel h2 { margin: 0 0 0.75rem; font: 600 1.5rem/1.1 var(--font-num); }
+
+.device {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--alu-deep);
+}
+.device > div:first-child { display: grid; }
+.device span { color: var(--ink-soft); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.readout {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: 0.5rem 1rem;
+    margin: 0.75rem 0 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--alu-deep);
+}
+.readout dt { color: var(--ink-soft); font-size: 0.9rem; }
+.readout dd { margin: 0; font: 600 1.75rem/1.1 var(--font-num); font-variant-numeric: tabular-nums; }
+
+.hint { margin: 1rem 0 0; color: var(--ink-soft); font-size: 0.95rem; max-width: 38em; }
+
+.field { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 600; }
+.field input {
+    width: 6.5rem;
+    min-height: 3rem;
+    padding: 0.4rem 0.6rem;
+    border: 2px solid var(--ink);
+    border-radius: 0.6rem;
+    background: white;
+    font: 600 1.6rem/1 var(--font-num);
+    text-align: right;
+}
+.check { display: flex; align-items: center; gap: 0.6rem; margin-top: 1rem; }
+.check input { width: 1.3rem; height: 1.3rem; accent-color: var(--ink); }
+
+.ride-choice {
+    display: grid;
+    gap: 0.25rem;
+    width: 100%;
+    margin-top: 0.75rem;
+    padding: 1rem;
+    text-align: left;
+    font-weight: 400;
+    border-width: 1px;
+    border-color: var(--line);
+    background: white;
+}
+.ride-choice strong { font: 600 1.6rem/1.1 var(--font-num); }
+.ride-choice span:not(.strip) { color: var(--ink-soft); }
+
+.strip { display: flex; height: 0.75rem; border-radius: 0.4rem; overflow: hidden; }
+.strip i { display: block; }
+.ride-choice .strip { margin-bottom: 0.5rem; }
+
+.log ol { margin: 0; padding: 0; list-style: none; font-size: 0.95rem; }
+.log li { padding: 0.25rem 0; }
+.log time { color: var(--ink-soft); font-variant-numeric: tabular-nums; margin-right: 0.5rem; }
+
+/* ---------------- ride ---------------- */
+/* The background is the instruction. Everything else stays dark ink and large. */
+
+.ride {
+    --ink-on: rgb(14 22 28 / 0.92);
+    position: relative;
+    isolation: isolate;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 1rem clamp(1rem, 3vw, 2.5rem) 1.25rem;
+    background: var(--screen);
+    color: var(--ink-on);
+    transition: background-color 1.2s ease;
+    overflow: hidden;
+}
+
+/* Next block's colour rises from the bottom during the last 10 seconds. */
+.handover {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--next);
+    transform-origin: bottom;
+    transition: transform 0.25s linear;
+}
+
+.track { position: relative; margin-bottom: 0.75rem; }
+.track .strip { height: 0.6rem; box-shadow: 0 0 0 1px rgb(14 22 28 / 0.35); }
+.track b {
+    position: absolute;
+    top: -0.35rem;
+    width: 3px;
+    height: 1.3rem;
+    margin-left: -1px;
+    background: var(--ink-on);
+    border-radius: 2px;
+}
+
+.ride-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem 1.5rem;
+}
+.ride-head p { margin: 0; }
+.zone { font: 600 clamp(1.6rem, 3.5vw, 2.6rem)/1.1 var(--font-num); }
+.zone-name { margin-left: 0.4em; font-weight: 500; opacity: 0.75; }
+.meta { display: flex; gap: 1.25rem; font: 500 clamp(1.1rem, 2vw, 1.5rem)/1.2 var(--font-num); font-variant-numeric: tabular-nums; }
+
+.hero {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding: 1rem 0;
+}
+.clock {
+    margin: 0;
+    font: 600 clamp(7rem, 30vmin, 22rem)/0.85 var(--font-num);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+}
+.hold { margin: 0.5rem 0 0; font: 500 clamp(1.6rem, 4.5vmin, 3.2rem)/1.1 var(--font-num); }
+.hold b { font-weight: 700; }
+
+.numbers {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin: 0 0 1.25rem;
+    padding-top: 1rem;
+    border-top: 2px solid rgb(14 22 28 / 0.25);
+}
+.numbers dt { font-size: clamp(0.95rem, 1.6vw, 1.15rem); font-weight: 500; }
+.numbers dd {
+    margin: 0;
+    font: 600 clamp(2.6rem, 7vmin, 5rem)/1 var(--font-num);
+    font-variant-numeric: tabular-nums;
+}
+.numbers small { margin-left: 0.3rem; font-size: 0.4em; font-weight: 500; }
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+}
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ride button { border-color: var(--ink-on); color: var(--ink-on); }
+.ride button.primary { background: var(--ink-on); color: var(--screen); min-width: 7rem; }
+.ride button:hover:not(:disabled) { background: rgb(14 22 28 / 0.12); }
+.ride button.primary:hover:not(:disabled) { background: var(--ink-on); }
+.next { margin: 0; font: 500 clamp(1.1rem, 2vw, 1.45rem)/1.2 var(--font-num); }
+
+@media (max-width: 40rem) {
+    .numbers { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ride, .handover { transition: none; }
+}
+
+/* ---------------- additions: free ride, sessions, builder ---------------- */
+
+button.solid { background: var(--ink); color: var(--panel); }
+button.solid:hover:not(:disabled) { background: #22333f; }
+
+.hint.first { margin: 0 0 0.75rem; }
+.panel .hint + .check { margin-top: 0.75rem; }
+
+.free-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+
+.session-list { display: grid; gap: 0.75rem; }
+.session-list h3 { margin: 0.75rem 0 0; font: 600 1.25rem/1.1 var(--font-num); }
+.session-list .ride-choice, #test-slot .ride-choice { margin-top: 0; }
+.ride-choice strong { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.ride-choice .duration { font: 500 1.15rem/1 var(--font-num); color: var(--ink-soft); white-space: nowrap; }
+.session-item { display: grid; gap: 0.25rem; }
+.session-item .delete { justify-self: end; min-height: 2.25rem; padding: 0.25rem 0.5rem; font-weight: 500; color: var(--warn); }
+
+.builder {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+.builder .wide { grid-column: 1 / -1; }
+.builder fieldset {
+    min-width: 0;
+    display: grid;
+    gap: 0.6rem;
+    align-content: start;
+    margin: 0;
+    padding: 0.75rem 1rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    background: white;
+}
+.builder legend { padding: 0 0.3rem; font: 600 1.2rem/1 var(--font-num); }
+.builder label { display: grid; gap: 0.2rem; }
+.builder label > span { font-size: 0.9rem; color: var(--ink-soft); }
+.builder input {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.6rem;
+    border: 2px solid var(--ink);
+    border-radius: 0.5rem;
+    background: white;
+    font: 600 1.35rem/1 var(--font-num);
+}
+.builder input[type="text"][name="name"] { font: 500 1.1rem/1.2 var(--font-text); }
+.builder small { font: 500 1rem/1 var(--font-num); color: var(--ink-soft); min-height: 1em; }
+.preview .strip { height: 1rem; margin-bottom: 0.5rem; }
+.preview p { margin: 0; }
+.preview .warn { color: var(--warn); }
+
+.title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1rem; }
+
+/* ---------------- power bar: current watts against the target ---------------- */
+/* Target sits at 80 % of the bar. Fill = 3 s average. Past the target the fill turns red and striped. */
+
+.power-bar {
+    --bar-h: clamp(3.25rem, 10vmin, 6rem);
+    position: relative;
+    width: min(75vw, 100%);
+    height: var(--bar-h);
+    margin: calc(clamp(1.5rem, 4vmin, 2.75rem) + clamp(1.4rem, 4vmin, 2.4rem)) auto 0;
+    border: 3px solid var(--ink-on);
+    border-radius: 0.75rem;
+    background: rgb(14 22 28 / 0.1);
+}
+
+.pb-fill, .pb-over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    transition: width 0.45s ease-out;
+}
+.pb-fill {
+    left: 0;
+    background: var(--ink-on);
+    border-radius: 0.5rem 0 0 0.5rem;
+}
+.pb-over {
+    left: 80%;
+    border-radius: 0 0.5rem 0.5rem 0;
+    background:
+        repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.28) 0 10px, transparent 10px 20px),
+        oklch(0.55 0.22 25);
+    background-size: 28.28px 28.28px, auto;
+    animation: pb-stripes 0.7s linear infinite;
+}
+
+/* Target marker: a post that sticks out above and below the bar, with the target written on top. */
+.pb-target {
+    position: absolute;
+    left: 80%;
+    top: -0.9rem;
+    bottom: -0.9rem;
+    width: 5px;
+    margin-left: -2.5px;
+    border-radius: 3px;
+    background: var(--ink-on);
+    box-shadow: 0 0 0 2px var(--screen);
+}
+.pb-target span {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding-bottom: 0.3rem;
+    white-space: nowrap;
+    font: 700 clamp(1.4rem, 4vmin, 2.4rem)/1 var(--font-num);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Current watts, written at the end of the fill. */
+.pb-now {
+    position: absolute;
+    top: 50%;
+    transform: translate(calc(-100% - 0.6rem), -50%);
+    color: var(--screen);
+    font: 700 calc(var(--bar-h) * 0.55)/1 var(--font-num);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transition: left 0.45s ease-out;
+}
+.pb-now.outside { transform: translate(0.6rem, -50%); color: var(--ink-on); }
+.is-over .pb-now { color: white; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+
+.power-bar.is-over { animation: pb-glow 1.2s ease-in-out infinite; }
+.power-bar.is-way-over { animation: pb-glow 0.6s ease-in-out infinite; }
+
+@keyframes pb-stripes { to { background-position: 28.28px 0, 0 0; } }
+@keyframes pb-glow {
+    0%, 100% { box-shadow: 0 0 0 0 oklch(0.55 0.22 25 / 0.7); }
+    50% { box-shadow: 0 0 0 0.9rem oklch(0.55 0.22 25 / 0); }
+}
+
+@media (max-width: 40rem) {
+    .power-bar { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pb-fill, .pb-over, .pb-now { transition: none; }
+    .pb-over, .power-bar.is-over, .power-bar.is-way-over { animation: none; }
+    .power-bar.is-over { box-shadow: 0 0 0 0.4rem oklch(0.55 0.22 25 / 0.5); }
+}

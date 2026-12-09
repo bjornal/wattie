@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#e4e8eb">
+    <meta name="description" content="Innendørssykling med smarttrener: fri tur, intervaller og FTP-test.">
+    <title>Wattie</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/favicon-48.png" sizes="48x48" type="image/png">
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.bunny.net">
+    <link href="https://fonts.bunny.net/css?family=barlow:400,500,600|barlow-condensed:500,600,700&display=swap" rel="stylesheet">
+    <script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+    <!-- ===================== oppsett ===================== -->
+    <main id="setup" class="setup">
+        <header class="setup-head">
+            <div class="title-row">
+                <h1>Wattie</h1>
+                <button type="button" id="install" class="solid" hidden>Installer som app</button>
+            </div>
+            <p id="no-bluetooth" class="warn" hidden>
+                Denne nettleseren kan ikke snakke med Bluetooth-enheter. Åpne siden i Chrome på
+                Android-nettbrettet eller PC-en. Demotreneren virker her også.
+            </p>
+        </header>
+
+        <section class="panel" aria-labelledby="devices">
+            <h2 id="devices">Utstyr</h2>
+            <div class="device">
+                <div>
+                    <strong>Trener</strong>
+                    <span id="trainer-status">Ikke tilkoblet</span>
+                </div>
+                <div class="actions">
+                    <button type="button" id="connect-trainer">Koble til trener</button>
+                    <button type="button" id="connect-demo" class="quiet">Bruk demotrener</button>
+                </div>
+            </div>
+            <div class="device">
+                <div>
+                    <strong>Puls</strong>
+                    <span id="heart-status">Ikke tilkoblet (valgfritt)</span>
+                </div>
+                <div class="actions">
+                    <button type="button" id="connect-heart">Koble til pulsbelte</button>
+                </div>
+            </div>
+            <dl id="readout" class="readout" hidden>
+                <div><dt>Watt</dt><dd><span data-live="power">–</span> W</dd></div>
+                <div><dt>Tråkkfrekvens</dt><dd><span data-live="cadence">–</span> rpm</dd></div>
+                <div><dt>Fart</dt><dd><span data-live="speed">–</span> km/t</dd></div>
+                <div><dt>Puls</dt><dd><span data-live="heartRate">–</span> bpm</dd></div>
+            </dl>
+            <p class="hint">
+                Hjulbasert trener? Pump dekket til samme trykk hver gang, og kjør spin-down-kalibrering
+                i produsentens app nå og da, ellers glir watten.
+            </p>
+        </section>
+
+        <section class="panel" aria-labelledby="you">
+            <h2 id="you">Deg</h2>
+            <label class="field">
+                <span>FTP</span>
+                <input id="ftp" type="number" min="50" max="600" step="5" inputmode="numeric">
+                <span>W</span>
+            </label>
+            <p class="hint">Vet du ikke FTP-en din, ta FTP-testen nederst først. Alle øktene regnes ut fra den.</p>
+            <label class="check">
+                <input id="sound" type="checkbox"> Pip de siste 3 sekundene av hver blokk
+            </label>
+        </section>
+
+        <section id="last" class="panel" aria-labelledby="last-title" hidden>
+            <h2 id="last-title">Forrige økt</h2>
+            <dl class="readout" id="last-numbers"></dl>
+        </section>
+
+        <section class="panel" aria-labelledby="free">
+            <h2 id="free">Fri tur</h2>
+            <p class="hint first">Treneren holder watten du velger. Juster med pluss og minus underveis.</p>
+            <div class="free-row">
+                <label class="field">
+                    <span>Ønsket watt</span>
+                    <input id="free-watts" type="number" min="50" max="1000" step="5" inputmode="numeric">
+                    <span>W</span>
+                </label>
+                <button type="button" id="start-free" class="solid">Start fri tur</button>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="sessions">
+            <h2 id="sessions">Økter</h2>
+            <div id="session-list" class="session-list"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="builder-title">
+            <h2 id="builder-title">Lag egen intervalløkt</h2>
+            <form id="builder" class="builder" novalidate>
+                <label class="wide"><span>Navn</span><input name="name" type="text" maxlength="40" placeholder="For eksempel 6 × 2 min"></label>
+
+                <fieldset>
+                    <legend>Drag</legend>
+                    <label><span>Antall</span><input name="reps" type="number" min="1" max="30" inputmode="numeric"></label>
+                    <label><span>Lengde (min eller m:ss)</span><input name="work" type="text" inputmode="decimal"></label>
+                    <label><span>Intensitet, % av FTP</span><input name="workPercent" type="number" min="30" max="200" step="1" inputmode="numeric"><small data-watts="workPercent"></small></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>Hvile mellom drag</legend>
+                    <label><span>Lengde (min eller m:ss)</span><input name="rest" type="text" inputmode="decimal"></label>
+                    <label><span>Intensitet, % av FTP</span><input name="restPercent" type="number" min="30" max="100" step="1" inputmode="numeric"><small data-watts="restPercent"></small></label>
+                </fieldset>
+
+                <fieldset>
+                    <legend>Før og etter</legend>
+                    <label><span>Oppvarming (min)</span><input name="warmup" type="number" min="0" max="60" inputmode="numeric"></label>
+                    <label><span>Nedtråkk (min)</span><input name="cooldown" type="number" min="0" max="60" inputmode="numeric"></label>
+                </fieldset>
+
+                <div class="preview wide">
+                    <span class="strip" id="builder-strip" aria-hidden="true"></span>
+                    <p id="builder-summary" aria-live="polite"></p>
+                </div>
+
+                <div class="actions wide">
+                    <button type="submit" class="solid" id="builder-save">Lagre økt</button>
+                    <button type="button" id="builder-start">Start uten å lagre</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel" aria-labelledby="test-title">
+            <h2 id="test-title">FTP-test</h2>
+            <div id="test-slot"></div>
+        </section>
+
+        <section id="log" class="panel log" aria-label="Logg" hidden>
+            <h2>Hva som skjedde</h2>
+            <ol id="log-list"></ol>
+        </section>
+    </main>
+
+    <!-- ===================== økt ===================== -->
+    <main id="ride" class="ride" hidden>
+        <div id="handover" class="handover" aria-hidden="true"></div>
+
+        <div id="track" class="track" aria-hidden="true">
+            <span class="strip" id="ride-strip"></span>
+            <b id="track-marker"></b>
+        </div>
+
+        <header class="ride-head">
+            <p class="zone"><span id="zone-label"></span><span id="zone-name" class="zone-name"></span></p>
+            <p class="meta">
+                <span id="meta-elapsed"></span>
+                <span id="meta-bias"></span>
+                <span id="meta-erg"></span>
+            </p>
+        </header>
+
+        <section class="hero" aria-live="polite">
+            <p class="clock" id="clock"></p>
+            <p class="hold" id="hold"></p>
+            <div class="power-bar" id="power-bar" role="meter" aria-label="Watt mot målet" aria-valuemin="0">
+                <div class="pb-fill" id="pb-fill"></div>
+                <div class="pb-over" id="pb-over"></div>
+                <div class="pb-target"><span id="pb-target"></span></div>
+                <span class="pb-now" id="pb-now"></span>
+            </div>
+        </section>
+
+        <dl class="numbers">
+            <div><dt>Watt</dt><dd><span data-live="power3s">–</span><small>W</small></dd></div>
+            <div><dt>Tråkkfrekvens</dt><dd><span data-live="cadence">–</span><small>rpm</small></dd></div>
+            <div><dt>Puls</dt><dd><span data-live="heartRate">–</span><small>bpm</small></dd></div>
+            <div><dt>Fart</dt><dd><span data-live="speed">–</span><small>km/t</small></dd></div>
+        </dl>
+
+        <footer class="controls">
+            <div class="buttons">
+                <button type="button" id="play" class="primary">Start</button>
+                <button type="button" id="use-ftp" class="primary" hidden></button>
+                <button type="button" id="stop-test" hidden>Klarer ikke mer</button>
+                <button type="button" id="minus"></button>
+                <button type="button" id="plus"></button>
+                <button type="button" id="skip">Hopp over</button>
+                <button type="button" id="fullscreen">Fullskjerm</button>
+                <button type="button" id="end">Avslutt</button>
+            </div>
+            <p class="next" id="next"></p>
+        </footer>
+    </main>
+</body>
+</html>
