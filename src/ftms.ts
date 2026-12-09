@@ -15,6 +15,42 @@ export const UUID = {
     heartRateMeasurement: 0x2a37,
 } as const;
 
+// Wahoo trainers (KICKR, KICKR SNAP, CORE) with older firmware have no FTMS.
+// They take ERG commands on their own characteristic inside the Cycling Power service
+// (or a Wahoo service on newer firmware). Unlock once, then send target watts.
+export const WAHOO = {
+    control: 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b',
+    services: [
+        'a026ee01-0a7d-4ab3-97fa-f1500f9feb8b',
+        'a026ee03-0a7d-4ab3-97fa-f1500f9feb8b',
+        'a026ee06-0a7d-4ab3-97fa-f1500f9feb8b',
+        'a026ee0b-0a7d-4ab3-97fa-f1500f9feb8b',
+    ],
+} as const;
+
+export const WAHOO_UNLOCK = new Uint8Array([0x20, 0xee, 0xfc]);
+
+export function encodeWahooErg(watts: number): Uint8Array<ArrayBuffer> {
+    const w = Math.max(0, Math.min(0xffff, Math.round(watts)));
+    return new Uint8Array([0x42, w & 0xff, w >> 8]);
+}
+
+/** Short, readable name for a service UUID, for the log. */
+export function serviceName(uuid: string): string {
+    const known: Record<string, string> = {
+        '00001826-0000-1000-8000-00805f9b34fb': 'FTMS',
+        '00001818-0000-1000-8000-00805f9b34fb': 'wattmåler',
+        '00001816-0000-1000-8000-00805f9b34fb': 'fart/tråkk',
+        '0000180d-0000-1000-8000-00805f9b34fb': 'puls',
+        '0000180a-0000-1000-8000-00805f9b34fb': 'enhetsinfo',
+        '0000180f-0000-1000-8000-00805f9b34fb': 'batteri',
+    };
+    if (known[uuid]) return known[uuid];
+    if (uuid.startsWith('a026ee')) return `Wahoo (${uuid.slice(0, 8)})`;
+    const short = /^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/.exec(uuid);
+    return short ? `0x${short[1]}` : uuid;
+}
+
 // Control point op codes we use.
 export const OP = {
     requestControl: 0x00,

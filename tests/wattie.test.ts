@@ -4,7 +4,20 @@ import assert from 'node:assert/strict';
 import {
     parseIndoorBikeData, parseMachineFeature, parseControlResponse,
     encodeTargetPower, parseCyclingPower, parseHeartRate, parsePowerRange,
+    encodeWahooErg, serviceName,
 } from '../src/ftms.ts';
+
+test('wahoo erg command', () => {
+    assert.deepEqual([...encodeWahooErg(250)], [0x42, 0xfa, 0x00]);
+    assert.deepEqual([...encodeWahooErg(1000)], [0x42, 0xe8, 0x03]);
+    assert.deepEqual([...encodeWahooErg(-5)], [0x42, 0, 0]);
+});
+
+test('service names for the log', () => {
+    assert.equal(serviceName('00001826-0000-1000-8000-00805f9b34fb'), 'FTMS');
+    assert.equal(serviceName('a026ee0b-0a7d-4ab3-97fa-f1500f9feb8b'), 'Wahoo (a026ee0b)');
+    assert.equal(serviceName('0000fe59-0000-1000-8000-00805f9b34fb'), '0xfe59');
+});
 
 const view = (bytes: number[]) => new DataView(new Uint8Array(bytes).buffer);
 

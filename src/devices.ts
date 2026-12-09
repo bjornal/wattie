@@ -2,7 +2,7 @@
 // Works in Chrome and Edge on desktop and Android. Not in Safari or Firefox.
 
 import {
-    UUID, OP,
+    UUID, OP, WAHOO, WAHOO_UNLOCK, encodeWahooErg, serviceName,
     parseIndoorBikeData, parseMachineFeature, parsePowerRange,
     parseControlResponse, encodeTargetPower, parseCyclingPower, parseHeartRate,
 } from './ftms.ts';
@@ -44,18 +44,32 @@ function createQueue() {
 
 const valueOf = (e: Event): DataView => (e.target as BluetoothRemoteGATTCharacteristic).value!;
 
+const TRAINER_SERVICES: BluetoothServiceUUID[] = [
+    UUID.ftmsService, UUID.cyclingPowerService, 0x1816, 0x180a, ...WAHOO.services,
+];
+
 /**
- * Connects to a smart trainer. Prefers FTMS (can be controlled),
- * falls back to the Cycling Power service (read only).
+ * Connects to a smart trainer. Prefers FTMS (can be controlled), then Wahoo's own ERG,
+ * then plain Cycling Power (read only).
+ * showAll lists every Bluetooth device nearby, for trainers that don't advertise their services.
  */
-export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers): Promise<Trainer> {
-    const device = await navigator.bluetooth.requestDevice({
-        filters: [
-            { services: [UUID.ftmsService] },
-            { services: [UUID.cyclingPowerService] },
-        ],
-        optionalServices: [UUID.ftmsService, UUID.cyclingPowerService],
-    });
+export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers, showAll = false): Promise<Trainer> {
+    const device = await navigator.bluetooth.requestDevice(showAll
+        ? { acceptAllDevices: true, optionalServices: TRAINER_SERVICES }
+        : {
+            filters: [
+                { services: [UUID.ftmsService] },
+                { services: [UUID.cyclingPowerService] },
+                // Some trainers leave the services out of what they broadcast. Match on name too.
+                { namePrefix: 'KICKR' },
+                { namePrefix: 'Wahoo' },
+                { namePrefix: 'Tacx' },
+                { namePrefix: 'TACX' },
+                { namePrefix: 'Elite' },
+                { namePrefix: 'Saris' },
+            ],
+            optionalServices: TRAINER_SERVICES,
+        });
 
     const gatt = device.gatt;
     if (!gatt) throw new Error('Enheten har ingen Bluetooth-tjenester å koble til');
@@ -64,11 +78,19 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers):
     device.addEventListener('gattserverdisconnected', () => onDisconnect?.());
     const name = device.name ?? 'Trener';
 
+    // Write down what the trainer offers. Handy when something doesn't work.
+    try {
+        const services = await server.getPrimaryServices();
+        onLog?.(`${name} har: ${services.map((sv) => serviceName(sv.uuid)).join(', ') || 'ingen kjente tjenester'}`);
+    } catch { /* listing is only for the log */ }
+
     let ftms: BluetoothRemoteGATTService | null = null;
     try { ftms = await server.getPrimaryService(UUID.ftmsService); } catch { /* not FTMS */ }
 
     if (!ftms) {
-        const cps = await server.getPrimaryService(UUID.cyclingPowerService);
+        let cps: BluetoothRemoteGATTService;
+        try { cps = await server.getPrimaryService(UUID.cyclingPowerService); }
+        catch { gatt.disconnect(); throw new Error(`${name} har verken FTMS eller wattmåler. Er det riktig enhet?`); }
         const measurement = await cps.getCharacteristic(UUID.cyclingPowerMeasurement);
         let previousCrank: CrankSample | null = null;
         let lastCadenceAt = 0;
@@ -83,7 +105,33 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers):
             else if (now - lastCadenceAt > 3000) reading.cadence = 0;
             onData(reading);
         });
-        await measurement.startNotifications();
+        await queue(() => measurement.startNotifications());
+
+        // Wahoo's own ERG control, inside the power service or a Wahoo service.
+        let wahoo: BluetoothRemoteGATTCharacteristic | null = null;
+        for (const sv of [cps, ...await server.getPrimaryServices().catch(() => [])]) {
+            try { wahoo = await sv.getCharacteristic(WAHOO.control); break; } catch { /* not here */ }
+        }
+        if (wahoo) {
+            const ch = wahoo;
+            try {
+                await queue(() => ch.startNotifications());
+                await queue(() => ch.writeValueWithResponse(WAHOO_UNLOCK));
+                onLog?.(`Koblet til ${name} (Wahoo-styring, ERG tilgjengelig)`);
+                return {
+                    name,
+                    canControl: true,
+                    async setTargetPower(watts) {
+                        await queue(() => ch.writeValueWithResponse(encodeWahooErg(watts)));
+                        return Math.round(watts);
+                    },
+                    disconnect: () => gatt.disconnect(),
+                };
+            } catch (err) {
+                onLog?.(`Wahoo-styring svarte ikke: ${(err as Error).message}`);
+            }
+        }
+
         onLog?.(`Koblet til ${name} (bare watt, ingen motstandsstyring)`);
         return {
             name,

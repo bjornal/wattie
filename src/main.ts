@@ -124,7 +124,7 @@ function onData(d: Reading, fromStrap = false) {
     renderLive();
 }
 
-async function attach(kind: 'trainer' | 'demo' | 'heart') {
+async function attach(kind: 'trainer' | 'demo' | 'heart', showAll = false) {
     state.busy = kind;
     renderDevices();
     try {
@@ -142,7 +142,7 @@ async function attach(kind: 'trainer' | 'demo' | 'heart') {
                 onLog: log,
                 onDisconnect: () => { log('Treneren koblet fra'); state.trainer = null; renderAll(); },
             };
-            state.trainer = kind === 'demo' ? connectDemoTrainer(handlers) : await connectTrainer(handlers);
+            state.trainer = kind === 'demo' ? connectDemoTrainer(handlers) : await connectTrainer(handlers, showAll);
         }
     } catch (err) {
         // Closing the browser's device picker is not an error worth showing.
@@ -486,6 +486,7 @@ function renderDevices() {
     ct.disabled = !canBluetooth || !!busy;
     setText(ct, busy === 'trainer' ? 'Kobler til…' : trainer && !trainer.demo ? 'Koble til på nytt' : 'Koble til trener');
     $<HTMLButtonElement>('connect-demo').disabled = !!busy;
+    $<HTMLButtonElement>('connect-all').disabled = !canBluetooth || !!busy;
 
     setText($('heart-status'), heart ? heart.name : 'Ikke tilkoblet (valgfritt)');
     const ch = $<HTMLButtonElement>('connect-heart');
@@ -681,6 +682,7 @@ soundInput.addEventListener('change', () => { state.sound = soundInput.checked; 
 
 $('connect-trainer').addEventListener('click', () => attach('trainer'));
 $('connect-demo').addEventListener('click', () => attach('demo'));
+$('connect-all').addEventListener('click', () => attach('trainer', true));
 $('connect-heart').addEventListener('click', () => attach('heart'));
 $('start-free').addEventListener('click', () => {
     $<HTMLInputElement>('free-watts').dispatchEvent(new Event('change'));
