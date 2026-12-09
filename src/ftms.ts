@@ -9,6 +9,7 @@ export const UUID = {
     machineFeature: 0x2acc,
     powerRange: 0x2ad8,
     controlPoint: 0x2ad9,
+    machineStatus: 0x2ada,
     cyclingPowerService: 0x1818,
     cyclingPowerMeasurement: 0x2a63,
     heartRateService: 0x180d,
@@ -56,6 +57,7 @@ export const OP = {
     requestControl: 0x00,
     setTargetPower: 0x05,
     startOrResume: 0x07,
+    spinDownControl: 0x13,
     responseCode: 0x80,
 } as const;
 
@@ -84,6 +86,7 @@ export interface MachineFeatures {
     targetPower: boolean;
     targetResistance: boolean;
     simulation: boolean;
+    spinDown: boolean;
 }
 
 export interface PowerRange {
@@ -96,6 +99,8 @@ export interface ControlResponse {
     op: number;
     ok: boolean;
     result: string;
+    /** Extra bytes some answers carry, such as the speed window for spin-down. */
+    data: number[];
 }
 
 export interface CrankSample {
@@ -143,6 +148,7 @@ export function parseMachineFeature(view: DataView): MachineFeatures {
         targetPower: Boolean(target & (1 << 3)),
         targetResistance: Boolean(target & (1 << 2)),
         simulation: Boolean(target & (1 << 13)),
+        spinDown: Boolean(target & (1 << 15)),
     };
 }
 
@@ -163,7 +169,45 @@ export function parseControlResponse(view: DataView): ControlResponse | null {
         op: view.getUint8(1),
         ok: result === 0x01,
         result: RESULT_TEXT[result] ?? `ukjent svar 0x${result.toString(16)}`,
+        data: Array.from({ length: view.byteLength - 3 }, (_, i) => view.getUint8(3 + i)),
     };
+}
+
+// ---------- spin-down calibration (FTMS) ----------
+// Start: control point [0x13, 0x01]. The answer holds the speed window, low then high,
+// each uint16 in 0.01 km/h. Speed up past the high value, stop pedalling when told,
+// and let the wheel coast. The trainer reports progress on Fitness Machine Status (0x2ADA).
+
+export const SPIN_DOWN = {
+    start: new Uint8Array([OP.spinDownControl, 0x01]),
+    cancel: new Uint8Array([OP.spinDownControl, 0x02]),
+};
+
+export interface SpinDownWindow {
+    lowKmh: number;
+    highKmh: number;
+}
+
+export function parseSpinDownWindow(data: number[]): SpinDownWindow | null {
+    if (data.length < 4) return null;
+    return {
+        lowKmh: (data[0] | (data[1] << 8)) / 100,
+        highKmh: (data[2] | (data[3] << 8)) / 100,
+    };
+}
+
+export type SpinDownStatus = 'requested' | 'success' | 'error' | 'stop-pedalling';
+
+/** Fitness Machine Status (0x2ADA). Returns the spin-down status, or null for anything else. */
+export function parseSpinDownStatus(view: DataView): SpinDownStatus | null {
+    if (view.byteLength < 2 || view.getUint8(0) !== 0x14) return null;
+    switch (view.getUint8(1)) {
+        case 0x01: return 'requested';
+        case 0x02: return 'success';
+        case 0x03: return 'error';
+        case 0x04: return 'stop-pedalling';
+        default: return null;
+    }
 }
 
 export function encodeTargetPower(watts: number): Uint8Array<ArrayBuffer> {

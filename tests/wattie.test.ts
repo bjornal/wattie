@@ -4,8 +4,29 @@ import assert from 'node:assert/strict';
 import {
     parseIndoorBikeData, parseMachineFeature, parseControlResponse,
     encodeTargetPower, parseCyclingPower, parseHeartRate, parsePowerRange,
-    encodeWahooErg, serviceName,
+    encodeWahooErg, serviceName, parseSpinDownWindow, parseSpinDownStatus, SPIN_DOWN,
 } from '../src/ftms.ts';
+
+test('spin-down: commands, speed window and status', () => {
+    assert.deepEqual([...SPIN_DOWN.start], [0x13, 0x01]);
+    assert.deepEqual([...SPIN_DOWN.cancel], [0x13, 0x02]);
+    // trainer answers [0x80, 0x13, 0x01, low 2800 = 28.00 km/h, high 3200 = 32.00 km/h]
+    const r = parseControlResponse(view([0x80, 0x13, 0x01, 0xf0, 0x0a, 0x80, 0x0c]))!;
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.data, [0xf0, 0x0a, 0x80, 0x0c]);
+    assert.deepEqual(parseSpinDownWindow(r.data), { lowKmh: 28, highKmh: 32 });
+    assert.equal(parseSpinDownWindow([]), null);
+    assert.equal(parseSpinDownStatus(view([0x14, 0x04])), 'stop-pedalling');
+    assert.equal(parseSpinDownStatus(view([0x14, 0x02])), 'success');
+    assert.equal(parseSpinDownStatus(view([0x14, 0x03])), 'error');
+    assert.equal(parseSpinDownStatus(view([0x05, 0x00])), null);
+});
+
+test('machine feature: spin-down support', () => {
+    // target setting bit 15
+    assert.equal(parseMachineFeature(view([0, 0, 0, 0, 0x00, 0x80, 0, 0])).spinDown, true);
+    assert.equal(parseMachineFeature(view([0, 0, 0, 0, 0x08, 0x00, 0, 0])).spinDown, false);
+});
 
 test('wahoo erg command', () => {
     assert.deepEqual([...encodeWahooErg(250)], [0x42, 0xfa, 0x00]);
@@ -63,7 +84,7 @@ test('power range', () => {
 });
 
 test('control point response', () => {
-    assert.deepEqual(parseControlResponse(view([0x80, 0x05, 0x01])), { op: 5, ok: true, result: 'ok' });
+    assert.deepEqual(parseControlResponse(view([0x80, 0x05, 0x01])), { op: 5, ok: true, result: 'ok', data: [] });
     assert.equal(parseControlResponse(view([0x80, 0x00, 0x05])).result, 'styring ikke tillatt');
     assert.equal(parseControlResponse(view([0x05, 0x00, 0x01])), null);
 });

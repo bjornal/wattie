@@ -3,10 +3,11 @@
 
 import {
     UUID, OP, WAHOO, WAHOO_UNLOCK, encodeWahooErg, serviceName,
+    SPIN_DOWN, parseSpinDownWindow, parseSpinDownStatus,
     parseIndoorBikeData, parseMachineFeature, parsePowerRange,
     parseControlResponse, encodeTargetPower, parseCyclingPower, parseHeartRate,
 } from './ftms.ts';
-import type { Reading, PowerRange, ControlResponse, CrankSample, MachineFeatures } from './ftms.ts';
+import type { Reading, PowerRange, ControlResponse, CrankSample, MachineFeatures, SpinDownWindow, SpinDownStatus } from './ftms.ts';
 
 export interface Handlers {
     onData: (reading: Reading) => void;
@@ -19,9 +20,19 @@ export interface Trainer {
     canControl: boolean;
     demo?: boolean;
     range?: PowerRange | null;
+    /** How the trainer is controlled, for the setup screen. */
+    control: 'ftms' | 'wahoo' | 'none' | 'demo';
     /** Sets ERG target. Resolves with the watts actually sent (clamped to the trainer's range). */
     setTargetPower(watts: number): Promise<number>;
+    /** Present when the trainer can calibrate itself from here. */
+    spinDown?: SpinDown;
     disconnect(): void;
+}
+
+export interface SpinDown {
+    /** Starts calibration. Resolves with the speed window once the trainer accepts. */
+    start(onStatus: (status: SpinDownStatus) => void): Promise<SpinDownWindow | null>;
+    cancel(): Promise<void>;
 }
 
 export interface HeartRateStrap {
@@ -121,6 +132,7 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers, 
                 return {
                     name,
                     canControl: true,
+                    control: 'wahoo',
                     async setTargetPower(watts) {
                         await queue(() => ch.writeValueWithResponse(encodeWahooErg(watts)));
                         return Math.round(watts);
@@ -136,13 +148,14 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers, 
         return {
             name,
             canControl: false,
+            control: 'none',
             setTargetPower: async () => { throw new Error('Denne treneren tar ikke imot motstandsstyring'); },
             disconnect: () => gatt.disconnect(),
         };
     }
 
     const service = ftms;
-    let features: Pick<MachineFeatures, 'targetPower'> = { targetPower: false };
+    let features: Pick<MachineFeatures, 'targetPower' | 'spinDown'> = { targetPower: false, spinDown: false };
     let range: PowerRange | null = null;
     try {
         features = parseMachineFeature(await queue(async () =>
@@ -160,7 +173,7 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers, 
     // Each control command is answered with an indication. We wait for it.
     let control: BluetoothRemoteGATTCharacteristic | null = null;
     let pending: ((r: ControlResponse) => void) | null = null;
-    if (features.targetPower) {
+    if (features.targetPower || features.spinDown) {
         control = await service.getCharacteristic(UUID.controlPoint);
         control.addEventListener('characteristicvaluechanged', (e) => {
             const r = parseControlResponse(valueOf(e));
@@ -195,14 +208,42 @@ export async function connectTrainer({ onData, onLog, onDisconnect }: Handlers, 
         catch (err) { onLog?.(`Fikk ikke styring ennå: ${(err as Error).message}`); }
     }
 
-    onLog?.(`Koblet til ${name} (FTMS${control ? ', ERG tilgjengelig' : ', bare lesing'})`);
+    // Spin-down progress arrives on Fitness Machine Status.
+    let onSpinStatus: ((s: SpinDownStatus) => void) | null = null;
+    let spinDown: SpinDown | undefined;
+    if (control && features.spinDown) {
+        try {
+            const status = await service.getCharacteristic(UUID.machineStatus);
+            status.addEventListener('characteristicvaluechanged', (e) => {
+                const st = parseSpinDownStatus(valueOf(e));
+                if (st) onSpinStatus?.(st);
+            });
+            await queue(() => status.startNotifications());
+            spinDown = {
+                async start(onStatus) {
+                    onSpinStatus = onStatus;
+                    await ensureControl();
+                    const r = await send(SPIN_DOWN.start);
+                    return parseSpinDownWindow(r.data);
+                },
+                async cancel() {
+                    onSpinStatus = null;
+                    await send(SPIN_DOWN.cancel).catch(() => {});
+                },
+            };
+        } catch { onLog?.('Treneren sier den kan kalibrere, men mangler statuskanalen'); }
+    }
+
+    onLog?.(`Koblet til ${name} (FTMS${features.targetPower ? ', ERG tilgjengelig' : ', bare lesing'}${spinDown ? ', kan kalibrere' : ''})`);
 
     return {
         name,
-        canControl: Boolean(control),
+        canControl: Boolean(control && features.targetPower),
+        control: features.targetPower ? 'ftms' : 'none',
+        spinDown,
         range,
         async setTargetPower(watts) {
-            if (!control) throw new Error('Denne treneren tar ikke imot målwatt');
+            if (!control || !features.targetPower) throw new Error('Denne treneren tar ikke imot målwatt');
             if (range) watts = Math.min(range.max, Math.max(range.min, watts));
             await ensureControl();
             await send(encodeTargetPower(watts));
@@ -237,9 +278,12 @@ export function connectDemoTrainer({ onData, onLog, onDisconnect }: Handlers): T
     let target: number | null = null;
     let power = 120;
     let t = 0;
+    let spinTimers: number[] = [];
+    let coasting = false;
     const timer = setInterval(() => {
         t += 1;
-        const goal = target ?? 150 + 40 * Math.sin(t / 20);
+        if (coasting) { power = Math.max(0, power * 0.5); }
+        const goal = coasting ? 0 : target ?? 150 + 40 * Math.sin(t / 20);
         power += (goal - power) * 0.25 + (Math.random() - 0.5) * 12;
         onData({
             power: Math.max(0, Math.round(power)),
@@ -252,8 +296,20 @@ export function connectDemoTrainer({ onData, onLog, onDisconnect }: Handlers): T
     return {
         name: 'Demotrener',
         canControl: true,
+        control: 'demo',
         demo: true,
         async setTargetPower(watts) { target = watts; return watts; },
-        disconnect() { clearInterval(timer); onDisconnect?.(); },
+        spinDown: {
+            async start(onStatus) {
+                // Pretend: speed up for 6 s, then coast for 5 s.
+                spinTimers = [
+                    window.setTimeout(() => { coasting = true; onStatus('stop-pedalling'); }, 6000),
+                    window.setTimeout(() => { coasting = false; onStatus('success'); }, 11000),
+                ];
+                return { lowKmh: 28, highKmh: 32 };
+            },
+            async cancel() { spinTimers.forEach(clearTimeout); coasting = false; },
+        },
+        disconnect() { clearInterval(timer); spinTimers.forEach(clearTimeout); onDisconnect?.(); },
     };
 }

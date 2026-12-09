@@ -1,7 +1,7 @@
 import './style.css';
 import { bluetoothAvailable, connectTrainer, connectHeartRate, connectDemoTrainer } from './devices.ts';
 import type { Trainer, HeartRateStrap, Handlers } from './devices.ts';
-import type { Reading } from './ftms.ts';
+import type { Reading, SpinDownWindow, SpinDownStatus } from './ftms.ts';
 import {
     PRESETS, RAMP, rampTest, rampResult, sessionFromPlan, intensityColor, zoneName,
     totalSeconds, positionAt, formatClock, formatMinutes, parseDuration, durationText,
@@ -61,7 +61,13 @@ const state = {
     live: { power: null, cadence: null, speedKmh: null, heartRate: null } as Record<'power' | 'cadence' | 'speedKmh' | 'heartRate', number | null>,
     powerSamples: [] as number[],
 
-    view: 'setup' as 'setup' | 'ride',
+    view: 'setup' as 'setup' | 'ride' | 'calibrate',
+    cal: null as null | {
+        phase: 'starting' | 'speed-up' | 'coast' | 'success' | 'error';
+        window: SpinDownWindow | null;
+        message: string;
+        startedAt: number;
+    },
     plan: null as Session | null,  // null = free ride
     elapsed: 0,                    // seconds ridden
     running: false,
@@ -300,6 +306,70 @@ function sendTarget() {
     }, 400);
 }
 
+// ---------- spin-down calibration ----------
+let calTimeout: number | undefined;
+let calTicker: number | undefined;
+
+async function startCalibration() {
+    const spin = state.trainer?.spinDown;
+    if (!spin) return;
+    state.view = 'calibrate';
+    state.cal = { phase: 'starting', window: null, message: '', startedAt: performance.now() };
+    keepAwake();
+    clearInterval(calTicker);
+    calTicker = window.setInterval(renderCalibrate, 250);
+    renderAll();
+    clearTimeout(calTimeout);
+    calTimeout = window.setTimeout(() => calFail('Treneren ga ikke beskjed innen to minutter. Prøv igjen.'), 120_000);
+    try {
+        const win = await spin.start(onSpinStatus);
+        if (state.cal?.phase === 'starting') {
+            state.cal.phase = 'speed-up';
+            state.cal.window = win;
+        }
+        log(`Kalibrering startet${win ? `: tråkk opp til over ${show(win.highKmh, 1)} km/t` : ''}`);
+    } catch (err) {
+        calFail(`Treneren ville ikke starte kalibreringen: ${(err as Error).message}`);
+    }
+    renderCalibrate();
+}
+
+function onSpinStatus(status: SpinDownStatus) {
+    const cal = state.cal;
+    if (!cal) return;
+    if (status === 'stop-pedalling') { cal.phase = 'coast'; beep(880, 0.4); }
+    if (status === 'success') {
+        cal.phase = 'success';
+        clearTimeout(calTimeout);
+        beep(660, 0.15);
+        log('Kalibreringen er ferdig');
+    }
+    if (status === 'error') calFail('Treneren meldte feil. Tråkk jevnt opp forbi fartsmålet, og slutt helt å tråkke når den sier fra.');
+    renderCalibrate();
+}
+
+function calFail(message: string) {
+    if (!state.cal || state.cal.phase === 'success') return;
+    state.cal.phase = 'error';
+    state.cal.message = message;
+    clearTimeout(calTimeout);
+    log(`Kalibrering feilet: ${message}`);
+    renderCalibrate();
+}
+
+async function leaveCalibration(cancel: boolean) {
+    clearTimeout(calTimeout);
+    clearInterval(calTicker);
+    if (cancel && state.cal && !['success', 'error'].includes(state.cal.phase)) {
+        await state.trainer?.spinDown?.cancel();
+        log('Kalibrering avbrutt');
+    }
+    state.cal = null;
+    state.view = 'setup';
+    releaseAwake();
+    renderAll();
+}
+
 // ---------- small comforts ----------
 let audio: AudioContext | null = null;
 function beep(freq: number, seconds: number) {
@@ -494,6 +564,15 @@ function renderDevices() {
     setText(ch, busy === 'heart' ? 'Kobler til…' : heart ? 'Koble til på nytt' : 'Koble til pulsbelte');
 
     $('readout').hidden = !trainer;
+
+    $('calibrate-row').hidden = !trainer;
+    const calBtn = $<HTMLButtonElement>('cal-start');
+    calBtn.hidden = !trainer?.spinDown;
+    let calText = '';
+    if (trainer?.spinDown) calText = 'Varm opp 10 minutter først. Ta den hver gang du har pumpet dekket.';
+    else if (trainer?.control === 'wahoo') calText = 'Treneren styres med Wahoos egen styring, og den kan ikke kalibreres herfra. Koble fra, kalibrer i Wahoo-appen, og koble til igjen.';
+    else if (trainer) calText = 'Treneren kan ikke kalibreres fra Wattie. Bruk produsentens app: koble fra her først.';
+    setText($('calibrate-text'), calText);
 }
 
 function renderLog() {
@@ -624,6 +703,51 @@ function renderRide() {
     sendTarget();
 }
 
+function renderCalibrate() {
+    const cal = state.cal;
+    if (state.view !== 'calibrate' || !cal) return;
+    const view = $('calibrate');
+    const win = cal.window;
+    const speed = state.live.speedKmh;
+
+    const colour = { starting: 0.5, 'speed-up': 1.05, coast: 0.4, success: 0.7, error: 1.4 }[cal.phase];
+    view.style.setProperty('--screen', intensityColor(colour));
+
+    const title: Record<typeof cal.phase, string> = {
+        starting: 'Gjør klar…',
+        'speed-up': win ? `Tråkk opp over ${show(win.highKmh, 0)} km/t` : 'Tråkk opp i fart',
+        coast: 'Slutt å tråkke!',
+        success: 'Ferdig kalibrert',
+        error: 'Kalibreringen feilet',
+    };
+    const text: Record<typeof cal.phase, string> = {
+        starting: 'Venter på at treneren skal svare.',
+        'speed-up': 'Hold farten der til treneren sier at du skal slutte å tråkke.',
+        coast: 'Bena i ro. La hjulet trille helt ut av seg selv.',
+        success: 'Treneren har målt hjulet og dekket på nytt. Wattallene stemmer bedre nå.',
+        error: cal.message,
+    };
+    setText($('cal-title'), title[cal.phase]);
+    setText($('cal-text'), text[cal.phase]);
+    setText($('cal-elapsed'), formatClock((performance.now() - cal.startedAt) / 1000));
+
+    const showSpeed = cal.phase === 'speed-up' || cal.phase === 'coast';
+    $('cal-speed-wrap').hidden = !showSpeed;
+    if (showSpeed) {
+        // Scale so the high speed sits at 80 % of the bar, like the power bar.
+        const high = win?.highKmh ?? 35;
+        const pos = speed === null ? 0 : Math.min(100, (speed / high) * 80);
+        $('cal-fill').style.width = `${pos}%`;
+        setText($('cal-target-label'), `${show(high, 0)} km/t`);
+        $('calibrate').querySelector('.cal-bar')!.classList.toggle('is-reached', speed !== null && speed >= high);
+    }
+
+    const done = cal.phase === 'success' || cal.phase === 'error';
+    $('cal-cancel').hidden = done;
+    $('cal-done').hidden = !done;
+    $('cal-again').hidden = cal.phase !== 'error';
+}
+
 // The bar: target sits at 80 % of its length, so there is room to show going over.
 const TARGET_AT = 80;
 function renderPowerBar(target: number | null) {
@@ -658,6 +782,8 @@ function renderPowerBar(target: number | null) {
 function renderAll() {
     $('setup').hidden = state.view !== 'setup';
     $('ride').hidden = state.view !== 'ride';
+    $('calibrate').hidden = state.view !== 'calibrate';
+    renderCalibrate();
     if (state.view === 'setup') renderSetup();
     renderLive();
     renderRide();
@@ -687,6 +813,18 @@ $('connect-heart').addEventListener('click', () => attach('heart'));
 $('start-free').addEventListener('click', () => {
     $<HTMLInputElement>('free-watts').dispatchEvent(new Event('change'));
     startRide(null);
+});
+
+$('cal-start').addEventListener('click', startCalibration);
+$('cal-cancel').addEventListener('click', () => leaveCalibration(true));
+$('cal-done').addEventListener('click', () => leaveCalibration(false));
+$('cal-again').addEventListener('click', () => { leaveCalibration(false).then(startCalibration); });
+$('disconnect-trainer').addEventListener('click', () => {
+    const t = state.trainer;
+    state.trainer = null;
+    t?.disconnect();
+    log('Koblet fra treneren');
+    renderAll();
 });
 
 $('play').addEventListener('click', togglePause);

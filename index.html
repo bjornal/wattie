@@ -50,6 +50,16 @@
                     <button type="button" id="connect-heart">Koble til pulsbelte</button>
                 </div>
             </div>
+            <div id="calibrate-row" class="device calibrate-row" hidden>
+                <div>
+                    <strong>Kalibrering</strong>
+                    <span id="calibrate-text"></span>
+                </div>
+                <div class="actions">
+                    <button type="button" id="cal-start">Kalibrer (spin-down)</button>
+                    <button type="button" id="disconnect-trainer" class="quiet">Koble fra treneren</button>
+                </div>
+            </div>
             <dl id="readout" class="readout" hidden>
                 <div><dt>Watt</dt><dd><span data-live="power">–</span> W</dd></div>
                 <div><dt>Tråkkfrekvens</dt><dd><span data-live="cadence">–</span> rpm</dd></div>
@@ -57,8 +67,8 @@
                 <div><dt>Puls</dt><dd><span data-live="heartRate">–</span> bpm</dd></div>
             </dl>
             <p class="hint">
-                Hjulbasert trener? Pump dekket til samme trykk hver gang, og kjør spin-down-kalibrering
-                i produsentens app nå og da, ellers glir watten.
+                Hjulbasert trener? Pump dekket til samme trykk hver gang og kalibrer etterpå,
+                ellers glir watten.
             </p>
         </section>
 
@@ -143,6 +153,32 @@
             <h2>Hva som skjedde</h2>
             <ol id="log-list"></ol>
         </section>
+    </main>
+
+    <!-- ===================== kalibrering ===================== -->
+    <main id="calibrate" class="ride calibrate" hidden>
+        <header class="ride-head">
+            <p class="zone">Kalibrering</p>
+            <p class="meta"><span id="cal-elapsed"></span></p>
+        </header>
+        <section class="hero" aria-live="assertive">
+            <p class="cal-title" id="cal-title"></p>
+            <p class="hold" id="cal-text"></p>
+            <div class="cal-speed" id="cal-speed-wrap">
+                <p class="clock"><span data-live="speed">–</span><small>km/t</small></p>
+                <div class="power-bar cal-bar">
+                    <div class="pb-fill" id="cal-fill"></div>
+                    <div class="pb-target" id="cal-target"><span id="cal-target-label"></span></div>
+                </div>
+            </div>
+        </section>
+        <footer class="controls">
+            <div class="buttons">
+                <button type="button" id="cal-cancel">Avbryt</button>
+                <button type="button" id="cal-again" class="primary" hidden>Prøv igjen</button>
+                <button type="button" id="cal-done" class="primary" hidden>Ferdig</button>
+            </div>
+        </footer>
     </main>
 
     <!-- ===================== økt ===================== -->

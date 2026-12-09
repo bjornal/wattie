@@ -17,7 +17,9 @@ til rødt når det er hardt, med en stor nedtelling for blokka du er i.
   opp fra bunnen, og det piper på 3, 2, 1.
 - Oppsummering etter økta: tid, snittwatt, snittpuls og kJ.
 - Etter økta eller testen senkes treneren til 40 % av FTP, så du ikke blir stående på siste mål.
-- Bluetooth: smarttrener (FTMS med ERG, eller bare effektmåler) og pulsbelte. Demotrener for å prøve uten sykkel.
+- Bluetooth: smarttrener (FTMS med ERG, Wahoos egen ERG, eller bare effektmåler) og pulsbelte. Demotrener for å prøve uten sykkel.
+- **Kalibrering (spin-down)** fra appen for trenere med FTMS: tråkk opp over fartsmålet, slutt når den sier fra, og la hjulet trille ut.
+  Trenere på Wahoos egen styring kalibreres i Wahoo-appen (koble fra Wattie først).
 - Holder skjermen våken. Fullskjerm-knapp.
 
 Alt lagres bare i nettleseren på enheten du bruker: FTP, egne økter og forrige økt. Ingenting sendes noe sted.

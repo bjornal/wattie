@@ -28,5 +28,5 @@ Installerbar på nettbrettet, virker uten nett, publiseres automatisk ved push.
 
 ## Senere
 - Backend (Laravel) når økter og historikk skal deles mellom enheter.
-- Spin-down-kalibrering fra appen (FTMS støtter det på noen trenere).
+- Spin-down for trenere på Wahoos egen styring (FTMS-trenere kan allerede kalibreres).
 - Simuleringsmodus (stigning i stedet for fast watt) for fri tur.

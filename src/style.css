@@ -388,3 +388,18 @@ button.solid:hover:not(:disabled) { background: #22333f; }
     .pb-over, .power-bar.is-over, .power-bar.is-way-over { animation: none; }
     .power-bar.is-over { box-shadow: 0 0 0 0.4rem oklch(0.55 0.22 25 / 0.5); }
 }
+
+/* ---------------- calibration ---------------- */
+.calibrate-row > div:first-child { max-width: 32rem; }
+.cal-title {
+    margin: 0;
+    font: 700 clamp(3rem, 11vmin, 8rem)/0.95 var(--font-num);
+    text-wrap: balance;
+}
+.calibrate .hero .hold { margin-top: 1rem; }
+.calibrate .hold { max-width: 30em; margin-inline: auto; text-wrap: balance; }
+.cal-speed .clock { font-size: clamp(5rem, 20vmin, 14rem); margin-top: 1.5rem; }
+.cal-speed .clock small { margin-left: 0.4rem; font-size: 0.25em; font-weight: 500; }
+.cal-bar { overflow: visible; }
+.cal-bar .pb-fill { border-radius: 0.5rem; max-width: 100%; }
+.cal-bar.is-reached .pb-fill { background: oklch(0.45 0.15 150); }
